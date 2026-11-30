@@ -1523,6 +1523,8 @@ async function boot() {
 
   if (NATIVE) {
     bindExternalLinks();
+    var apkBox = document.getElementById('getApk');
+    if (apkBox) apkBox.hidden = true;
   } else if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('./sw.js').catch(function () { /* ignore */ });
   }
