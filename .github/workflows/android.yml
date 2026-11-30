@@ -1,0 +1,87 @@
+name: android
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: 准备 Android SDK
+        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 生成 www 并同步到 Android 工程
+        run: npm run sync
+
+      - name: 有签名密钥就出正式包，否则出调试包
+        id: build
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          cd android
+          chmod +x gradlew
+
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > keystore.jks
+            ./gradlew assembleRelease --no-daemon
+            BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+            UNSIGNED=app/build/outputs/apk/release/app-release-unsigned.apk
+            "$BT/zipalign" -f 4 "$UNSIGNED" app-release-aligned.apk
+            "$BT/apksigner" sign --ks keystore.jks --ks-pass "pass:$KS_PASS" \
+              --key-pass "pass:$KEY_PASS" --ks-key-alias "$KEY_ALIAS" \
+              --out app-release.apk app-release-aligned.apk
+            "$BT/apksigner" verify --print-certs app-release.apk | head -5
+            cp app-release.apk "$GITHUB_WORKSPACE/x-archive.apk"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/x-archive.apk"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          ls -lh "$GITHUB_WORKSPACE/x-archive.apk"
+
+      - name: 检查包内是否带上了网页
+        run: |
+          unzip -l x-archive.apk | grep -E 'assets/public/(index.html|app.js|app.css)' | head
+          unzip -p x-archive.apk AndroidManifest.xml > /dev/null
+          echo "APK 结构正常"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: x-archive-apk
+          path: x-archive.apk
+          if-no-files-found: error
+
+      - name: 打 tag 时挂到 Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: x-archive.apk
+          generate_release_notes: true

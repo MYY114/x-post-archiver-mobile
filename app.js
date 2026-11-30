@@ -22,6 +22,32 @@ var STEPS = [
   { k: 'save', t: '解析并存入手机' }
 ];
 
+/* ---------- 原生壳（Capacitor） ---------- */
+
+var NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+
+function nativePlugin(name) {
+  try {
+    var cap = window.Capacitor;
+    return (cap && cap.Plugins && cap.Plugins[name]) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// 原生壳里 target=_blank 会留在应用内且打不开，统一丢给系统浏览器
+function bindExternalLinks() {
+  document.addEventListener('click', function (e) {
+    var el = e.target;
+    while (el && el !== document.body && !(el.tagName === 'A' && el.getAttribute('href'))) el = el.parentElement;
+    if (!el || el.tagName !== 'A') return;
+    var href = el.getAttribute('href') || '';
+    if (!/^https?:\/\//i.test(href)) return;
+    e.preventDefault();
+    try { window.open(href, '_system'); } catch (err) { /* ignore */ }
+  }, true);
+}
+
 var state = {
   cfg: loadCfg(),
   posts: [],
@@ -1031,8 +1057,36 @@ async function savePdf(meta) {
   await deliverPdf(meta, blob);
 }
 
+async function saveAndSharePdf(meta, blob, fname) {
+  var fs = nativePlugin('Filesystem');
+  var share = nativePlugin('Share');
+  if (!fs || !share) return false;
+
+  var saved;
+  try {
+    var dataUrl = await blobToDataURL(blob);
+    saved = await fs.writeFile({
+      path: fname,
+      data: dataUrl.slice(dataUrl.indexOf(',') + 1),
+      directory: 'CACHE',
+      recursive: true
+    });
+  } catch (e) {
+    toast('PDF 保存失败：' + (e.message || ''));
+    return false;
+  }
+
+  try {
+    await share.share({ title: meta.name + ' 的推文存档', files: [saved.uri] });
+  } catch (e) {
+    toast('PDF 已存到应用缓存，可在系统分享里另存');
+  }
+  return true;
+}
+
 async function deliverPdf(meta, blob) {
   var fname = meta.handle + '-' + meta.id + '.pdf';
+  if (NATIVE && await saveAndSharePdf(meta, blob, fname)) return;
   try {
     var file = new File([blob], fname, { type: 'application/pdf' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -1467,7 +1521,9 @@ async function boot() {
     if (n2) $('#urlInput').value = n2;
   }
 
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  if (NATIVE) {
+    bindExternalLinks();
+  } else if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('./sw.js').catch(function () { /* ignore */ });
   }
 }

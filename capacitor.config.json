@@ -1,0 +1,12 @@
+{
+  "appId": "com.myy114.xarchive",
+  "appName": "X 存档",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#08080a",
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
