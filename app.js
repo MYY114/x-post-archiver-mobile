@@ -246,6 +246,12 @@ function repoBase() {
   return '/repos/' + p[0] + '/' + p[1];
 }
 
+/* 仓库里的存档目录：以输入链接里的作者为准（X 会把别名重定向到主账号） */
+function archiveFile(meta, file) {
+  return repoBase() + '/contents/archive/' + (meta.dir || meta.handle) + '/' + meta.id + '/' + file +
+    '?ref=' + encodeURIComponent(state.cfg.branch);
+}
+
 function blobToDataURL(blob) {
   return new Promise(function (resolve, reject) {
     var fr = new FileReader();
@@ -253,6 +259,29 @@ function blobToDataURL(blob) {
     fr.onerror = function () { reject(fr.error); };
     fr.readAsDataURL(blob);
   });
+}
+
+/* 视频 / 动图清单：新存档带 videos 数组，老存档只有 video 字段 */
+function normVideos(data) {
+  var out = [];
+  if (!data) return out;
+  if (Array.isArray(data.videos)) {
+    data.videos.forEach(function (v) {
+      if (v && v.src) out.push({ src: v.src, gif: !!v.gif, bytes: v.bytes || 0 });
+    });
+  } else if (data.video) {
+    out.push({ src: data.video, gif: /(^|\/)gif_/.test(data.video), bytes: 0 });
+  }
+  return out;
+}
+
+function vidKey(src) {
+  var s = String(src || '');
+  return s.split('/').pop().split('?')[0] || 'video';
+}
+
+function videoBlobKey(id, src) {
+  return 'vid:' + id + ':' + vidKey(src);
 }
 
 /* 手机端清单：几 KB 的 post.json，比整页 8MB 的 HTML 快得多 */
@@ -479,6 +508,43 @@ function makeThumb(src) {
 
 /* ---------- 任务流程 ---------- */
 
+function videoThumb(blob) {
+  return new Promise(function (resolve) {
+    var url = URL.createObjectURL(blob);
+    var v = document.createElement('video');
+    var done = false;
+    function finish(val) {
+      if (done) return;
+      done = true;
+      URL.revokeObjectURL(url);
+      resolve(val);
+    }
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = 'auto';
+    v.src = url;
+    v.onloadeddata = function () {
+      try { v.currentTime = 0.1; } catch (e) { finish(''); }
+    };
+    v.onseeked = function () {
+      try {
+        var size = 168;
+        var c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        var ctx = c.getContext('2d');
+        var vw = v.videoWidth || 16;
+        var vh = v.videoHeight || 9;
+        var side = Math.min(vw, vh);
+        ctx.drawImage(v, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, size, size);
+        finish(c.toDataURL('image/jpeg', 0.72));
+      } catch (e) { finish(''); }
+    };
+    v.onerror = function () { finish(''); };
+    setTimeout(function () { finish(''); }, 5000);
+  });
+}
+
 function setStep(key, status) {
   var li = $('#steps li[data-k="' + key + '"]');
   if (!li) return;
@@ -632,6 +698,24 @@ async function runArchive(url) {
       await putFile('html:' + data.id, oldHtml);
     }
 
+    // 视频 / 动图：连同正文一起下到本地，离线也能播
+    var vlist = normVideos(data);
+    var savedVideos = [];
+    for (var vi = 0; vi < vlist.length; vi++) {
+      var vv = vlist[vi];
+      $('#jobTitle').textContent = '下载' + (vv.gif ? '动图 ' : '视频 ') + (vi + 1) + ' / ' + vlist.length;
+      setBar(80 + Math.round(((vi + 1) / vlist.length) * 6));
+      try {
+        var vb = await getRawFile(base + '/contents/' + dirPath + '/' + vv.src + refParam);
+        await putFile(videoBlobKey(info.id, vv.src), vb);
+        sizeTotal += vb.size;
+        savedVideos.push({ src: vv.src, gif: !!vv.gif, bytes: vb.size });
+      } catch (e) {
+        savedVideos.push({ src: vv.src, gif: !!vv.gif, bytes: 0 });
+      }
+    }
+    if (savedVideos.length) data.videos = savedVideos;
+
     setStep('download', 'done');
     setStep('save', 'on');
     setBar(86);
@@ -641,9 +725,18 @@ async function runArchive(url) {
     for (var ti = 0; ti < images.length; ti++) {
       if (images[ti]) { thumb = await makeThumb(images[ti]); break; }
     }
+    if (!thumb && savedVideos.length && savedVideos[0].bytes) {
+      // 纯视频/动图：从第一帧截一张当封面
+      try {
+        var firstBlob = await getFile(videoBlobKey(info.id, savedVideos[0].src));
+        if (firstBlob) thumb = await videoThumb(firstBlob);
+      } catch (e) { /* ignore */ }
+    }
 
+    var savedVidCount = savedVideos.filter(function (v) { return v.bytes > 0; }).length;
     var meta = {
       id: data.id,
+      dir: info.author,
       url: data.url || parsedUrl,
       handle: data.handle,
       name: data.name,
@@ -654,13 +747,15 @@ async function runArchive(url) {
       stats: data.stats || null,
       images: images.filter(Boolean).length,
       imgTotal: (data.images || []).length || images.length,
+      videos: savedVidCount,
+      gifs: savedVideos.filter(function (v) { return v.bytes > 0 && v.gif; }).length,
       thumb: thumb,
       bytes: sizeTotal,
       hasPdf: true,
       savedAt: Date.now()
     };
 
-    await putFile('pkg:' + meta.id, { data: data, images: images });
+    await putFile('pkg:' + meta.id, { data: data, images: images, videos: savedVideos });
     await idbPut('meta', meta);
 
     setStep('save', 'done');
@@ -775,6 +870,8 @@ function renderList() {
     var text = (p.title || p.text || '').replace(/\s+/g, ' ').trim() || '（没有正文）';
     var bits = [];
     if (p.images) bits.push(p.images + ' 图');
+    if (p.gifs) bits.push(p.gifs + ' 动图');
+    if (p.videos && p.videos > (p.gifs || 0)) bits.push((p.videos - (p.gifs || 0)) + ' 视频');
     bits.push(fmtBytes(p.bytes));
     bits.push(p.date ? fmtDate(p.date).slice(0, 10) : '已保存');
     return '<button class="item" data-id="' + esc(p.id) + '" type="button">' +
@@ -863,9 +960,16 @@ function renderDetail(meta, data, images) {
     html += '<button class="more-btn" type="button" data-act="more">展开全文 · ' + text.length + ' 字</button>';
   }
 
-  if (data.video) {
-    html += '<div class="video-wrap" id="videoWrap"><div class="video-hint"><span class="spinner sm"></span> 视频加载中…</div></div>';
-  }
+  var vids = normVideos(data);
+  vids.forEach(function (v, i) {
+    html += '<div class="video-box">' +
+      '<div class="video-wrap" data-vi="' + i + '">' +
+        '<div class="video-hint"><span class="spinner sm"></span> ' + (v.gif ? '动图' : '视频') + '加载中…</div>' +
+      '</div>' +
+      '<div class="video-tools"><button class="link-btn" type="button" data-act="save-video" data-vi="' + i + '">' +
+        '保存' + (v.gif ? '动图' : '视频') + '到手机</button></div>' +
+    '</div>';
+  });
 
   var photos = images.filter(Boolean);
   if (images.length) {
@@ -936,8 +1040,8 @@ function renderDetail(meta, data, images) {
     });
   }
 
-  // 视频
-  if (data.video) loadVideo(meta, data.video);
+  // 视频 / 动图
+  vids.forEach(function (v, i) { loadVideo(meta, i, v); });
 
   // 操作（用 onclick 覆盖，避免多次打开后监听器叠加）
   body.onclick = function (e) {
@@ -949,6 +1053,8 @@ function renderDetail(meta, data, images) {
     if (act === 'share') sharePost(meta);
     if (act === 'del') removePost(meta);
     if (act === 'retry-img') retryAllImages(meta);
+    if (act === 'retry-video') loadVideo(meta, parseInt(btn.getAttribute('data-vi'), 10) || 0, normVideos(state.currentData)[parseInt(btn.getAttribute('data-vi'), 10) || 0]);
+    if (act === 'save-video') saveVideo(meta, parseInt(btn.getAttribute('data-vi'), 10) || 0);
     if (act === 'more') {
       var t = $('#detailText');
       var clamped = t.classList.toggle('clamp');
@@ -957,27 +1063,76 @@ function renderDetail(meta, data, images) {
   };
 }
 
-async function loadVideo(meta, src) {
-  var box = $('#videoWrap');
-  if (!box) return;
+async function loadVideo(meta, index, item) {
+  var box = document.querySelector('.video-wrap[data-vi="' + index + '"]');
+  if (!box || !item) return;
+  var src = item.src || '';
+  var gif = !!item.gif;
   try {
-    var url = src;
-    if (src.indexOf('media/') === 0) {
-      var path = repoBase() + '/contents/archive/' + meta.handle + '/' + meta.id + '/' + src +
-        '?ref=' + encodeURIComponent(state.cfg.branch);
-      var blob = await getRawFile(path);
-      url = URL.createObjectURL(blob);
+    var blob = await getFile(videoBlobKey(meta.id, src));
+    if (!blob && src.indexOf('media/') === 0) {
+      box.innerHTML = '<div class="video-hint"><span class="spinner sm"></span> 补下载' + (gif ? '动图' : '视频') + '…</div>';
+      blob = await getRawFile(archiveFile(meta, src));
+      await putFile(videoBlobKey(meta.id, src), blob);
     }
+    if (!blob) throw new Error('本地没有这个文件');
+    var url = URL.createObjectURL(blob);
     var v = document.createElement('video');
-    v.controls = true;
+    v.controls = !gif;
     v.playsInline = true;
+    v.setAttribute('playsinline', '');
+    v.setAttribute('webkit-playsinline', '');
     v.preload = 'metadata';
+    if (gif) {
+      v.loop = true;
+      v.muted = true;
+      v.autoplay = true;
+    }
     v.src = url;
     box.innerHTML = '';
     box.appendChild(v);
+    if (gif) { v.play().catch(function () { /* ignore */ }); }
   } catch (e) {
-    box.innerHTML = '<div class="video-hint">视频取不出来：' + esc(e.message || '网络错误') + '</div>';
+    box.innerHTML = '<div class="video-hint">' + (gif ? '动图' : '视频') + '没取到：' +
+      esc(e.message || '网络错误') +
+      ' <button class="mini-btn" type="button" data-act="retry-video" data-vi="' + index + '">重试</button></div>';
   }
+}
+
+async function saveVideo(meta, index) {
+  var item = normVideos(state.currentData)[index];
+  if (!item) return;
+  var key = videoBlobKey(meta.id, item.src);
+  var blob = await getFile(key);
+  if (!blob && item.src.indexOf('media/') === 0) {
+    toast('正在下载' + (item.gif ? '动图' : '视频') + '…');
+    try {
+      blob = await getRawFile(archiveFile(meta, item.src));
+      await putFile(key, blob);
+    } catch (e) {
+      toast('下载失败：' + (e.message || '网络错误'));
+      return;
+    }
+  }
+  if (!blob) { toast('本地没有这个文件，重新存档一次'); return; }
+  var fname = meta.handle + '-' + meta.id + '-' + vidKey(item.src);
+  if (NATIVE && await saveAndShareFile(meta, blob, fname, item.gif ? '动图' : '视频')) return;
+  try {
+    var file = new File([blob], fname, { type: 'video/mp4' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: (item.gif ? '动图' : '视频') + ' · @' + meta.handle });
+      return;
+    }
+  } catch (e) { /* 用户取消 */ }
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = fname;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+  toast((item.gif ? '动图' : '视频') + '已保存');
 }
 
 async function retryImage(meta, index) {
@@ -988,8 +1143,7 @@ async function retryImage(meta, index) {
   if (!pkg) { toast('本地数据缺失，重新存档一次'); return; }
   toast('正在补下载图片…');
   try {
-    var url = 'archive/' + meta.handle + '/' + meta.id + '/' + path;
-    var blob = await getRawFile(repoBase() + '/contents/' + url + '?ref=' + encodeURIComponent(state.cfg.branch));
+    var blob = await getRawFile(archiveFile(meta, path));
     pkg.images[index] = await blobToDataURL(blob);
     await putFile('pkg:' + meta.id, pkg);
     renderDetail(meta, d, pkg.images);
@@ -1006,8 +1160,7 @@ async function retryAllImages(meta) {
   for (var i = 0; i < list.length; i++) {
     if (pkg.images[i]) continue;
     try {
-      var blob = await getRawFile(repoBase() + '/contents/archive/' + meta.handle + '/' + meta.id + '/' + list[i] +
-        '?ref=' + encodeURIComponent(state.cfg.branch));
+      var blob = await getRawFile(archiveFile(meta, list[i]));
       pkg.images[i] = await blobToDataURL(blob);
     } catch (e) { /* 跳过 */ }
   }
@@ -1025,7 +1178,7 @@ async function showWebArchive(meta) {
   frameBusy('网页存档', '首次打开要下载完整离线页（约 8 MB），之后就不用再下…');
   try {
     var text = await fetchWithRetry(
-      repoBase() + '/contents/archive/' + meta.handle + '/' + meta.id + '/post.html?ref=' + encodeURIComponent(state.cfg.branch),
+      archiveFile(meta, 'post.html'),
       3,
       function (got) { frameBusy('网页存档', '下载中 ' + fmtBytes(got) + '…'); }
     );
@@ -1042,8 +1195,7 @@ async function savePdf(meta) {
   if (!blob) {
     frameBusy('PDF', '正在下载 PDF…');
     try {
-      var path = repoBase() + '/contents/archive/' + meta.handle + '/' + meta.id + '/post.pdf?ref=' +
-        encodeURIComponent(state.cfg.branch);
+      var path = archiveFile(meta, 'post.pdf');
       blob = await getRawFile(path, function (got, total) {
         frameBusy('PDF', '下载中 ' + fmtBytes(got) + (total ? ' / ' + fmtBytes(total) : '') + '…');
       });
@@ -1057,7 +1209,7 @@ async function savePdf(meta) {
   await deliverPdf(meta, blob);
 }
 
-async function saveAndSharePdf(meta, blob, fname) {
+async function saveAndShareFile(meta, blob, fname, label) {
   var fs = nativePlugin('Filesystem');
   var share = nativePlugin('Share');
   if (!fs || !share) return false;
@@ -1072,16 +1224,20 @@ async function saveAndSharePdf(meta, blob, fname) {
       recursive: true
     });
   } catch (e) {
-    toast('PDF 保存失败：' + (e.message || ''));
+    toast((label || '文件') + '保存失败：' + (e.message || ''));
     return false;
   }
 
   try {
     await share.share({ title: meta.name + ' 的推文存档', files: [saved.uri] });
   } catch (e) {
-    toast('PDF 已存到应用缓存，可在系统分享里另存');
+    toast((label || '文件') + '已存到应用缓存，可在系统分享里另存');
   }
   return true;
+}
+
+async function saveAndSharePdf(meta, blob, fname) {
+  return saveAndShareFile(meta, blob, fname, 'PDF');
 }
 
 async function deliverPdf(meta, blob) {
@@ -1124,6 +1280,11 @@ async function sharePost(meta) {
 
 async function removePost(meta) {
   if (!confirm('删除「' + meta.name + '」这条存档？本机文件会一起删掉。')) return;
+  var pkg = await getFile('pkg:' + meta.id);
+  var vids = normVideos(pkg && pkg.data);
+  for (var i = 0; i < vids.length; i++) {
+    await idbDel('files', videoBlobKey(meta.id, vids[i].src));
+  }
   await idbDel('meta', meta.id);
   await idbDel('files', 'pkg:' + meta.id);
   await idbDel('files', 'html:' + meta.id);
@@ -1336,13 +1497,34 @@ async function importOne(author, id) {
     await putFile('html:' + id, html);
   }
 
+  var ivl = normVideos(data);
+  var savedVideos = [];
+  for (var vi = 0; vi < ivl.length; vi++) {
+    try {
+      var vb = await getRawFile(base + '/contents/' + dirPath + '/' + ivl[vi].src + refParam);
+      await putFile(videoBlobKey(id, ivl[vi].src), vb);
+      sizeTotal += vb.size;
+      savedVideos.push({ src: ivl[vi].src, gif: !!ivl[vi].gif, bytes: vb.size });
+    } catch (e) {
+      savedVideos.push({ src: ivl[vi].src, gif: !!ivl[vi].gif, bytes: 0 });
+    }
+  }
+  if (savedVideos.length) data.videos = savedVideos;
+
   var thumb = '';
   for (var t = 0; t < images.length; t++) {
     if (images[t]) { thumb = await makeThumb(images[t]); break; }
   }
+  if (!thumb && savedVideos.length && savedVideos[0].bytes) {
+    try {
+      var firstBlob = await getFile(videoBlobKey(id, savedVideos[0].src));
+      if (firstBlob) thumb = await videoThumb(firstBlob);
+    } catch (e) { /* ignore */ }
+  }
 
   var meta = {
     id: id,
+    dir: author,
     url: data.url || ('https://x.com/' + author + '/status/' + id),
     handle: data.handle || author,
     name: data.name || author,
@@ -1353,13 +1535,15 @@ async function importOne(author, id) {
     stats: data.stats || null,
     images: images.filter(Boolean).length,
     imgTotal: (data.images || []).length || images.length,
+    videos: savedVideos.filter(function (v) { return v.bytes > 0; }).length,
+    gifs: savedVideos.filter(function (v) { return v.bytes > 0 && v.gif; }).length,
     thumb: thumb,
     bytes: sizeTotal,
     hasPdf: true,
     savedAt: Date.now()
   };
 
-  await putFile('pkg:' + id, { data: data, images: images });
+  await putFile('pkg:' + id, { data: data, images: images, videos: savedVideos });
   await idbPut('meta', meta);
 }
 
