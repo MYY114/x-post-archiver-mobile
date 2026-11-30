@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="format-detection" content="telephone=no">
+<title>X 存档 · 单条推文离线归档</title>
+<meta name="description" content="把一条 X（Twitter）推文存成手机里的离线存档：网页、PDF、原图与视频。">
+<meta name="theme-color" content="#08080a">
+<meta name="color-scheme" content="dark">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/favicon-64.png" sizes="64x64">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="X存档">
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+
+<div class="app" id="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-mark" src="./icons/icon-192.png" alt="">
+      <div class="brand-text">
+        <h1>X 存档</h1>
+        <p>单条推文 · 离线归档</p>
+      </div>
+    </div>
+    <button class="icon-btn" id="btnSettings" type="button" aria-label="设置">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.05A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.05A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.05A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.1a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.05a1.7 1.7 0 0 0-1.55 1Z"/></svg>
+    </button>
+  </header>
+
+  <main class="screen" id="screenHome">
+
+    <section class="card composer">
+      <div class="field">
+        <label class="label" for="urlInput">推文链接</label>
+        <textarea id="urlInput" rows="2" inputmode="url" autocapitalize="off" autocomplete="off"
+          spellcheck="false" placeholder="https://x.com/用户名/status/1234567890"></textarea>
+        <button class="mini" id="btnPaste" type="button">粘贴</button>
+      </div>
+      <button class="btn primary block" id="btnGo" type="button">
+        <span id="btnGoText">开始存档</span>
+      </button>
+      <p class="hint" id="hint">由 GitHub Actions 在云端渲染，手机不用挂代理，通常 1~3 分钟。</p>
+      <p class="hint warn" id="tokenHint" hidden>还没配置 GitHub Token，<button class="linkbtn" id="hintSetup" type="button">去设置里填一下</button>。</p>
+    </section>
+
+    <section class="card job" id="job" hidden>
+      <div class="job-top">
+        <span class="job-title" id="jobTitle">准备中</span>
+        <span class="mono muted" id="jobTimer">00:00</span>
+      </div>
+      <div class="track"><i id="bar"></i></div>
+      <ul class="steps" id="steps"></ul>
+      <p class="err" id="jobErr" hidden></p>
+      <a class="link" id="jobLog" href="#" target="_blank" rel="noopener" hidden>查看运行日志 ›</a>
+    </section>
+
+    <section class="library">
+      <div class="section-head">
+        <h2>我的存档</h2>
+        <div class="head-actions">
+          <button class="chip" id="btnImport" type="button">从仓库导入</button>
+          <span class="pill" id="count">0</span>
+        </div>
+      </div>
+      <div class="list" id="list"></div>
+      <div class="empty" id="empty">
+        <img class="empty-art" src="./icons/icon-maskable-192.png" alt="">
+        <p class="empty-title">还没有存档</p>
+        <p class="empty-sub">粘贴一条 X 推文链接，云端会把它做成离线网页、PDF 和原图，全部存在这台手机里。</p>
+      </div>
+    </section>
+
+    <footer class="foot">本地私存 · 数据只留在你的手机与自己的仓库里</footer>
+  </main>
+
+</div>
+
+<!-- 详情 -->
+<div class="sheet" id="sheetDetail" hidden aria-hidden="true">
+  <header class="sheet-head">
+    <button class="icon-btn" type="button" data-close="sheetDetail" aria-label="返回">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <span class="sheet-title" id="detailTitle">存档详情</span>
+    <span class="head-spacer"></span>
+  </header>
+  <div class="sheet-body" id="detailBody"></div>
+</div>
+
+<!-- 设置 -->
+<div class="sheet" id="sheetSettings" hidden aria-hidden="true">
+  <header class="sheet-head">
+    <button class="icon-btn" type="button" data-close="sheetSettings" aria-label="返回">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <span class="sheet-title">设置</span>
+    <span class="head-spacer"></span>
+  </header>
+  <div class="sheet-body">
+
+    <section class="card">
+      <h3 class="card-title">GitHub 连接</h3>
+      <p class="card-sub">存档任务跑在你自己的仓库里。Token 只保存在本机浏览器，不会上传到任何服务器。</p>
+
+      <label class="label" for="setToken">Personal Access Token</label>
+      <input id="setToken" type="password" class="input" autocomplete="off" spellcheck="false" placeholder="github_pat_… 或 ghp_…">
+      <p class="tips">建议用 Fine-grained token，只勾选这一个仓库的 <b>Actions: Read and write</b> 与 <b>Contents: Read and write</b>，有效期设长一点。</p>
+
+      <label class="label" for="setRepo">仓库（owner/repo）</label>
+      <input id="setRepo" type="text" class="input" autocomplete="off" spellcheck="false" placeholder="MYY114/x-post-archiver">
+
+      <div class="grid2">
+        <div>
+          <label class="label" for="setWorkflow">工作流文件</label>
+          <input id="setWorkflow" type="text" class="input" autocomplete="off" spellcheck="false" placeholder="archive.yml">
+        </div>
+        <div>
+          <label class="label" for="setBranch">分支</label>
+          <input id="setBranch" type="text" class="input" autocomplete="off" spellcheck="false" placeholder="main">
+        </div>
+      </div>
+
+      <div class="row">
+        <button class="btn ghost" id="btnTest" type="button">测试连接</button>
+        <button class="btn primary" id="btnSaveCfg" type="button">保存</button>
+      </div>
+      <p class="status-line" id="cfgStatus"></p>
+    </section>
+
+    <section class="card">
+      <h3 class="card-title">本地数据</h3>
+      <p class="card-sub" id="storageInfo">—</p>
+      <div class="row">
+        <button class="btn ghost" id="btnRefresh" type="button">刷新存档列表</button>
+        <button class="btn danger-ghost" id="btnClearAll" type="button">清空全部存档</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3 class="card-title">关于</h3>
+      <p class="card-sub">X 存档 手机版 v1.0.0<br>渲染与抓取仍由 <span class="mono">x-post-archiver</span> 的 GitHub Actions 完成，这个 App 只负责触发任务、下载产物和离线浏览。</p>
+      <p class="card-sub dim" id="buildInfo"></p>
+    </section>
+
+  </div>
+</div>
+
+<!-- 从仓库导入 -->
+<div class="sheet" id="sheetImport" hidden aria-hidden="true">
+  <header class="sheet-head">
+    <button class="icon-btn" type="button" data-close="sheetImport" aria-label="返回">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <span class="sheet-title">从仓库导入</span>
+    <span class="head-spacer"></span>
+  </header>
+  <div class="sheet-body" id="importBody"></div>
+</div>
+
+<!-- 内嵌浏览（网页存档 / PDF） -->
+<div class="sheet frame-sheet" id="sheetFrame" hidden aria-hidden="true">
+  <header class="sheet-head">
+    <button class="icon-btn" type="button" data-close="sheetFrame" aria-label="关闭">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+    </button>
+    <span class="sheet-title" id="frameTitle">网页存档</span>
+    <a class="chip" id="frameOpen" href="#" target="_blank" rel="noopener" hidden>新窗口</a>
+  </header>
+  <div class="frame-wrap">
+    <iframe id="frameBody" title="存档内容" sandbox="allow-same-origin"></iframe>
+    <div class="frame-loading" id="frameLoading"><span class="spinner"></span></div>
+  </div>
+</div>
+
+<!-- 图片查看 -->
+<div class="viewer" id="viewer" hidden>
+  <button class="viewer-close" id="viewerClose" type="button" aria-label="关闭">✕</button>
+  <div class="viewer-track" id="viewerTrack"></div>
+  <div class="viewer-count" id="viewerCount">1 / 1</div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="./app.js"></script>
+</body>
+</html>
