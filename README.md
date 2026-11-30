@@ -14,12 +14,20 @@
 
 ## 手机上安装
 
-用手机浏览器打开部署地址：
+**Android：装安装包（推荐）**
 
-- **Android / Chrome**：菜单 → 「安装应用」或「添加到主屏幕」，之后就是独立窗口的 App，还能在系统分享面板里直接选它。
-- **iOS / Safari**：分享 → 「添加到主屏幕」。
+下载 [x-archive.apk](https://github.com/MYY114/x-post-archiver-mobile/releases/latest/download/x-archive.apk)，在手机上打开安装（需要允许「安装未知来源应用」）。这是用 Capacitor 包的原生壳，网页资源全部打进包里，装好后图标、启动图、状态栏都是自己的，断网也能开。
+
+**iPhone：添加到主屏幕**
+
+Safari 打开 https://myy114.github.io/x-post-archiver-mobile/ ，分享 → 「添加到主屏幕」。
+
+**Android：不想装包也可以**
+
+Chrome 打开同一个地址，菜单 → 「安装应用」，效果一样，还能用系统分享面板投递链接。
 
 首次打开需要联网加载一次外壳，之后离线也能启动。
+
 
 ## 部署自己的
 
@@ -49,12 +57,26 @@ Token 只存在本机 `localStorage`，只会发给 `api.github.com`。
 index.html                 界面骨架
 app.css                    样式（深色、移动优先）
 app.js                     全部逻辑：IndexedDB、GitHub API、解析、界面
-sw.js                      Service Worker：外壳缓存 + 系统分享入口
+sw.js                      Service Worker：外壳缓存 + 系统分享入口（仅网页版）
 manifest.webmanifest       PWA 清单
 icons/                     图标
+scripts/build-www.mjs      把网页资源收进 www/ 给 Capacitor 打包
+scripts/make-android-icons.mjs  从 icon.svg 生成安卓图标与启动图
+android/                   Capacitor 生成的原生工程（可直接用 Android Studio 打开）
+.github/workflows/android.yml   云端出 APK
 ```
 
 无构建、无依赖、无框架，改完直接刷新。
+
+## 自己出安装包
+
+推一个 `v*` 开头的 tag（或在 Actions 里手动跑 `android` 工作流），云端会编译出 APK 挂到 Release：
+
+```bash
+git tag v1.1.0 && git push origin v1.1.0
+```
+
+签名用仓库 Secrets 里的 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。没有这几个 Secret 时会退化成调试包（每次签名不同，不能覆盖升级）。密钥文件不要进仓库，`android/keystore/` 已在 `.gitignore` 里。
 
 ## 几个实现上的取舍
 
