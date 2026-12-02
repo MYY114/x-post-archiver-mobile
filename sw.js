@@ -1,7 +1,7 @@
 /* X 存档 · Service Worker */
 'use strict';
 
-var CACHE = 'xpa-v6'; /* 2026-12-02 直接保存 */
+var CACHE = 'xpa-v7'; /* 2026-12-02 返回键修复 */
 var ASSETS = [
   './',
   './index.html',

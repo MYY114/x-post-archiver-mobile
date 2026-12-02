@@ -1568,6 +1568,28 @@ window.addEventListener('popstate', function () {
   }
 });
 
+// 安卓实体返回键：先关最上层的图片查看器 / 面板，再回首页；
+// 返回 false 才让原生壳退出 App。
+window.handleNativeBack = function () {
+  try {
+    var viewer = document.getElementById('viewer');
+    if (viewer && !viewer.hidden) {
+      viewer.hidden = true;
+      return true;
+    }
+    if (sheetStack.length) {
+      closeTop();
+      return true;
+    }
+    var lib = document.getElementById('viewLibrary');
+    if (lib && !lib.hidden) {
+      switchTab('save');
+      return true;
+    }
+  } catch (e) { /* ignore */ }
+  return false;
+};
+
 /* ---------- 从仓库导入 ---------- */
 
 async function openImport() {
