@@ -876,7 +876,7 @@ async function refreshPosts() {
 function renderList() {
   var box = $('#list');
   var empty = $('#empty');
-  $('#count').textContent = String(state.posts.length);
+  $('#count').textContent = state.posts.length ? state.posts.length + ' 条' : '0 条';
 
   if (!state.posts.length) {
     box.innerHTML = '';
@@ -890,7 +890,8 @@ function renderList() {
       ? '<img src="' + esc(p.thumb) + '" alt="" loading="lazy">'
       : '<div class="cover-x">X</div>';
     var hasMotion = !!(p.videos || p.gifs);
-    var label = p.gifs ? '动图 GIF' : (p.videos ? '视频' : '图文');
+    var realVideos = (p.videos || 0) - (p.gifs || 0);
+    var label = realVideos > 0 ? '视频' : (p.gifs ? '动图 GIF' : (p.images ? p.images + ' 张图' : '图文'));
     var badgeCls = hasMotion ? ' video' : '';
     var text = (p.title || p.text || '').replace(/\s+/g, ' ').trim() || '（没有正文）';
     var bits = [];

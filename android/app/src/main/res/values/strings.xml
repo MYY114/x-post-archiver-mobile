@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">X 存档</string>
-    <string name="title_activity_main">X 存档</string>
+    <string name="app_name">X 视频保存</string>
+    <string name="title_activity_main">X 视频保存</string>
     <string name="package_name">com.myy114.xarchive</string>
     <string name="custom_url_scheme">com.myy114.xarchive</string>
 </resources>
