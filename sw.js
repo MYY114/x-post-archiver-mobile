@@ -1,7 +1,7 @@
 /* X 存档 · Service Worker */
 'use strict';
 
-var CACHE = 'xpa-v2'; /* 2026-11-30 视频版 */
+var CACHE = 'xpa-v3'; /* 2026-11-30 视频版 */
 var ASSETS = [
   './',
   './index.html',

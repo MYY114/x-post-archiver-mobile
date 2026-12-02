@@ -284,6 +284,10 @@ function videoBlobKey(id, src) {
   return 'vid:' + id + ':' + vidKey(src);
 }
 
+function isGifSrc(src) {
+  return /\.gif(?:[?#]|$)/i.test(String(src || ''));
+}
+
 /* 手机端清单：几 KB 的 post.json，比整页 8MB 的 HTML 快得多 */
 async function fetchPostJson(path, onProgress) {
   var ctrl = new AbortController();
@@ -729,7 +733,11 @@ async function runArchive(url) {
       // 纯视频/动图：从第一帧截一张当封面
       try {
         var firstBlob = await getFile(videoBlobKey(info.id, savedVideos[0].src));
-        if (firstBlob) thumb = await videoThumb(firstBlob);
+        if (firstBlob) {
+          thumb = isGifSrc(savedVideos[0].src)
+            ? await makeThumb(await blobToDataURL(firstBlob))
+            : await videoThumb(firstBlob);
+        }
       } catch (e) { /* ignore */ }
     }
 
@@ -1077,6 +1085,15 @@ async function loadVideo(meta, index, item) {
     }
     if (!blob) throw new Error('本地没有这个文件');
     var url = URL.createObjectURL(blob);
+    box.innerHTML = '';
+    if (gif && isGifSrc(src)) {
+      var img = document.createElement('img');
+      img.className = 'gif-anim';
+      img.alt = '';
+      img.src = url;
+      box.appendChild(img);
+      return;
+    }
     var v = document.createElement('video');
     v.controls = !gif;
     v.playsInline = true;
@@ -1116,11 +1133,13 @@ async function saveVideo(meta, index) {
   }
   if (!blob) { toast('本地没有这个文件，重新存档一次'); return; }
   var fname = meta.handle + '-' + meta.id + '-' + vidKey(item.src);
-  if (NATIVE && await saveAndShareFile(meta, blob, fname, item.gif ? '动图' : '视频')) return;
+  var isGif = isGifSrc(item.src);
+  var label = item.gif ? '动图' : '视频';
+  if (NATIVE && await saveAndShareFile(meta, blob, fname, label)) return;
   try {
-    var file = new File([blob], fname, { type: 'video/mp4' });
+    var file = new File([blob], fname, { type: isGif ? 'image/gif' : 'video/mp4' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: (item.gif ? '动图' : '视频') + ' · @' + meta.handle });
+      await navigator.share({ files: [file], title: label + ' · @' + meta.handle });
       return;
     }
   } catch (e) { /* 用户取消 */ }
@@ -1132,7 +1151,7 @@ async function saveVideo(meta, index) {
   a.click();
   a.remove();
   setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
-  toast((item.gif ? '动图' : '视频') + '已保存');
+  toast(label + '已保存');
 }
 
 async function retryImage(meta, index) {
@@ -1296,8 +1315,12 @@ async function removePost(meta) {
 
 /* ---------- 图片查看 ---------- */
 
+var viewerState = { images: [], index: 0 };
+
 function openViewer(images, index) {
   var track = $('#viewerTrack');
+  viewerState.images = images;
+  viewerState.index = index;
   track.innerHTML = images.map(function (src) {
     return '<div class="viewer-slide"><img src="' + esc(src) + '" alt=""></div>';
   }).join('');
@@ -1310,8 +1333,43 @@ function openViewer(images, index) {
 
   track.onscroll = function () {
     var i = Math.round(track.scrollLeft / track.clientWidth);
+    viewerState.index = i;
     $('#viewerCount').textContent = (i + 1) + ' / ' + images.length;
   };
+
+  $('#viewerSave').onclick = saveImageOriginal;
+}
+
+async function saveImageOriginal() {
+  var src = viewerState.images[viewerState.index];
+  var meta = state.current;
+  if (!src || !meta) return;
+  var blob;
+  try {
+    blob = await (await fetch(src)).blob();
+  } catch (e) {
+    toast('原图读取失败');
+    return;
+  }
+  var ext = (blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
+  var fname = meta.handle + '-' + meta.id + '-img' + (viewerState.index + 1) + '.' + ext;
+  if (NATIVE && await saveAndShareFile(meta, blob, fname, '原图')) return;
+  try {
+    var file = new File([blob], fname, { type: blob.type || 'image/jpeg' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: '原图 · @' + meta.handle });
+      return;
+    }
+  } catch (e) { /* 用户取消 */ }
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = fname;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+  toast('原图已保存');
 }
 
 /* ---------- 内嵌浏览器 ---------- */
@@ -1518,7 +1576,11 @@ async function importOne(author, id) {
   if (!thumb && savedVideos.length && savedVideos[0].bytes) {
     try {
       var firstBlob = await getFile(videoBlobKey(id, savedVideos[0].src));
-      if (firstBlob) thumb = await videoThumb(firstBlob);
+      if (firstBlob) {
+        thumb = isGifSrc(savedVideos[0].src)
+          ? await makeThumb(await blobToDataURL(firstBlob))
+          : await videoThumb(firstBlob);
+      }
     } catch (e) { /* ignore */ }
   }
 

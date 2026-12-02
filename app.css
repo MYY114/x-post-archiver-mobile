@@ -384,6 +384,14 @@ textarea:focus, .input:focus { border-color: rgba(29, 155, 240, 0.7); box-shadow
 .viewer-slide img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .viewer-close { position: absolute; top: calc(12px + var(--safe-t)); right: 14px; z-index: 2; width: 38px; height: 38px; border-radius: 50%; background: rgba(255, 255, 255, 0.12); color: #fff; font-size: 16px; backdrop-filter: blur(8px); }
 .viewer-count { position: absolute; bottom: calc(20px + var(--safe-b)); left: 0; right: 0; text-align: center; font-size: 12.5px; color: rgba(255, 255, 255, 0.72); }
+.viewer-save {
+  position: absolute; bottom: calc(52px + var(--safe-b)); left: 50%; transform: translateX(-50%);
+  z-index: 2; height: 34px; padding: 0 18px; border-radius: 17px;
+  background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.18); backdrop-filter: blur(10px);
+}
+.viewer-save:active { opacity: 0.7; }
+.gif-anim { width: 100%; display: block; border-radius: 14px; }
 
 /* Toast */
 .toast {
