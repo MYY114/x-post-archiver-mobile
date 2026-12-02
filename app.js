@@ -35,6 +35,22 @@ function nativePlugin(name) {
   }
 }
 
+// 自定义原生插件没有 npm 的 JS 包装，直接走 nativePromise 调原生方法。
+function mediaSaver() {
+  var cap = window.Capacitor;
+  if (!NATIVE || !cap) return null;
+  if (cap.Plugins && cap.Plugins.MediaSaver) return cap.Plugins.MediaSaver;
+  if (typeof cap.nativePromise === 'function') {
+    return {
+      begin: function (o) { return cap.nativePromise('MediaSaver', 'begin', o); },
+      append: function (o) { return cap.nativePromise('MediaSaver', 'append', o); },
+      finish: function (o) { return cap.nativePromise('MediaSaver', 'finish', o); },
+      abort: function (o) { return cap.nativePromise('MediaSaver', 'abort', o); }
+    };
+  }
+  return null;
+}
+
 // 原生壳里 target=_blank 会留在应用内且打不开，统一丢给系统浏览器
 function bindExternalLinks() {
   document.addEventListener('click', function (e) {
@@ -271,7 +287,7 @@ function blobToBase64(blob) {
 /* 原生壳里把大文件分块交给 MediaSaver，直接写进系统相册/下载目录。
    不走整段 base64，67 MB 的视频也不会把 WebView 内存撑爆。 */
 async function saveBlobToPhone(blob, fname, mime, kind, onProgress) {
-  var ms = nativePlugin('MediaSaver');
+  var ms = mediaSaver();
   if (!ms) return null;
   var task = await ms.begin({ filename: fname });
   var id = task && task.id;
@@ -1222,7 +1238,7 @@ async function saveVideo(meta, index) {
     }
 
     if (NATIVE) {
-      if (!nativePlugin('MediaSaver')) {
+      if (!mediaSaver()) {
         toast('当前安装包缺少保存组件，请安装最新版');
         return;
       }
@@ -1334,7 +1350,7 @@ async function savePdf(meta) {
 async function deliverPdf(meta, blob) {
   var fname = meta.handle + '-' + meta.id + '.pdf';
   if (NATIVE) {
-    if (!nativePlugin('MediaSaver')) { toast('当前安装包缺少保存组件，请安装最新版'); return; }
+    if (!mediaSaver()) { toast('当前安装包缺少保存组件，请安装最新版'); return; }
     toast('正在保存 PDF…');
     try {
       await saveBlobToPhone(blob, fname, 'application/pdf', 'download');
@@ -1448,7 +1464,7 @@ async function saveImageOriginal() {
   var fname = meta.handle + '-' + meta.id + '-img' + (viewerState.index + 1) + '.' + ext;
   var btn = $('#viewerSave');
   if (NATIVE) {
-    if (!nativePlugin('MediaSaver')) { toast('当前安装包缺少保存组件，请安装最新版'); return; }
+    if (!mediaSaver()) { toast('当前安装包缺少保存组件，请安装最新版'); return; }
     savingLabel(btn, '保存中…');
     try {
       await saveBlobToPhone(blob, fname, mime, 'image', function (pct) {
