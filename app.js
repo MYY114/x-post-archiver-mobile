@@ -901,7 +901,7 @@ function renderList() {
     bits.push(fmtBytes(p.bytes));
     bits.push(p.date ? fmtDate(p.date).slice(0, 10) : '已保存');
     return '<button class="item" data-id="' + esc(p.id) + '" type="button">' +
-      '<div class="item-cover">' + cover +
+      '<div class="item-cover' + (hasMotion ? '' : ' still') + '">' + cover +
         '<span class="item-badge' + badgeCls + '">' + esc(label) + '</span>' +
         (hasMotion ? '<span class="item-play"></span>' : '') +
       '</div>' +

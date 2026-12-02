@@ -246,6 +246,7 @@ a { color: var(--accent-2); text-decoration: none; }
     linear-gradient(135deg, #15161c, #0c0d12);
 }
 .item-cover img { width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.item-cover.still img { object-fit: contain; }
 .item-cover .cover-x {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   font-size: 42px; font-weight: 800; color: rgba(255,255,255,.08); letter-spacing: -2px;
@@ -296,6 +297,8 @@ a { color: var(--accent-2); text-decoration: none; }
 .empty-sub { margin: 0 auto; font-size: 12.5px; line-height: 1.7; max-width: 290px; color: var(--dim); }
 
 .foot { margin-top: 30px; text-align: center; font-size: 10.5px; color: #474c56; letter-spacing: .3px; }
+#viewLibrary:not([hidden]) { display: flex; flex-direction: column; min-height: calc(100dvh - 132px); }
+#viewLibrary .foot { margin-top: auto; padding-top: 28px; }
 
 /* ---------- 底部导航 ---------- */
 .tabbar {
