@@ -774,6 +774,7 @@ async function runArchive(url) {
     await refreshPosts();
     setTimeout(function () { $('#job').hidden = true; }, 1200);
     toast('已存好，可以离线看了');
+    switchTab('library');
     openDetail(meta.id);
   } catch (err) {
     stopTimer();
@@ -790,7 +791,7 @@ async function runArchive(url) {
   } finally {
     state.busy = false;
     btn.disabled = false;
-    $('#btnGoText').textContent = '开始存档';
+    $('#btnGoText').textContent = '保存这条推文';
   }
 }
 
@@ -851,6 +852,19 @@ async function fetchWithRetry(path, tries, onProgress) {
 }
 
 /* ---------- 列表 ---------- */
+
+function switchTab(name) {
+  var save = $('#viewSave');
+  var lib = $('#viewLibrary');
+  if (!save || !lib) return;
+  var isLib = name === 'library';
+  save.hidden = isLib;
+  lib.hidden = !isLib;
+  $$('.tab').forEach(function (t) {
+    t.classList.toggle('on', t.getAttribute('data-tab') === name);
+  });
+  window.scrollTo(0, 0);
+}
 
 async function refreshPosts() {
   var list = await idbAll('meta');
@@ -1714,12 +1728,6 @@ function bind() {
     updateStorageInfo();
   });
 
-  function setTab(name) {
-    $$('.tab').forEach(function (t) {
-      t.classList.toggle('on', t.getAttribute('data-tab') === name);
-    });
-  }
-
   $$('.tab').forEach(function (tab) {
     tab.addEventListener('click', function () {
       var which = tab.getAttribute('data-tab');
@@ -1729,13 +1737,7 @@ function bind() {
         updateStorageInfo();
         return;
       }
-      setTab(which);
-      if (which === 'save') {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      } else {
-        var lib = $('#librarySection');
-        if (lib) lib.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+      switchTab(which);
     });
   });
 
