@@ -16,10 +16,10 @@ var DEFAULT_CFG = {
 };
 
 var STEPS = [
-  { k: 'dispatch', t: '派发任务到 GitHub' },
-  { k: 'render', t: '云端渲染推文' },
-  { k: 'download', t: '下载网页与 PDF' },
-  { k: 'save', t: '解析并存入手机' }
+  { k: 'dispatch', t: '提交保存任务' },
+  { k: 'render', t: '解析推文和视频' },
+  { k: 'download', t: '下载原片和图片' },
+  { k: 'save', t: '存进手机' }
 ];
 
 /* ---------- 原生壳（Capacitor） ---------- */
@@ -872,19 +872,25 @@ function renderList() {
   empty.hidden = true;
 
   box.innerHTML = state.posts.map(function (p) {
-    var thumb = p.thumb
-      ? '<img class="item-thumb" src="' + esc(p.thumb) + '" alt="" loading="lazy">'
-      : '<div class="item-thumb ph">无图</div>';
+    var cover = p.thumb
+      ? '<img src="' + esc(p.thumb) + '" alt="" loading="lazy">'
+      : '<div class="cover-x">X</div>';
+    var hasMotion = !!(p.videos || p.gifs);
+    var label = p.gifs ? '动图 GIF' : (p.videos ? '视频' : '图文');
+    var badgeCls = hasMotion ? ' video' : '';
     var text = (p.title || p.text || '').replace(/\s+/g, ' ').trim() || '（没有正文）';
     var bits = [];
-    if (p.images) bits.push(p.images + ' 图');
-    if (p.gifs) bits.push(p.gifs + ' 动图');
-    if (p.videos && p.videos > (p.gifs || 0)) bits.push((p.videos - (p.gifs || 0)) + ' 视频');
+    if (p.images) bits.push(p.images + ' 张图');
+    if (p.videos && p.videos > (p.gifs || 0)) bits.push((p.videos - (p.gifs || 0)) + ' 个视频');
+    if (p.gifs) bits.push(p.gifs + ' 个动图');
     bits.push(fmtBytes(p.bytes));
     bits.push(p.date ? fmtDate(p.date).slice(0, 10) : '已保存');
     return '<button class="item" data-id="' + esc(p.id) + '" type="button">' +
-      thumb +
-      '<div class="item-main">' +
+      '<div class="item-cover">' + cover +
+        '<span class="item-badge' + badgeCls + '">' + esc(label) + '</span>' +
+        (hasMotion ? '<span class="item-play"></span>' : '') +
+      '</div>' +
+      '<div class="item-body">' +
         '<div class="item-top"><span class="item-name">' + esc(p.name) + '</span>' +
         '<span class="item-handle">@' + esc(p.handle) + '</span></div>' +
         '<div class="item-text">' + esc(text) + '</div>' +
@@ -947,6 +953,42 @@ function renderDetail(meta, data, images) {
   var handle = data.handle || meta.handle;
 
   var html = '';
+  var vids = normVideos(data);
+  var photos = images.filter(Boolean);
+  var hasMedia = vids.length || images.length;
+
+  if (hasMedia) {
+    html += '<div class="detail-hero">';
+    vids.forEach(function (v, i) {
+      html += '<div class="video-box">' +
+        '<div class="video-wrap" data-vi="' + i + '">' +
+          '<div class="video-hint"><span class="spinner sm"></span> ' + (v.gif ? '动图' : '视频') + '加载中…</div>' +
+        '</div>' +
+        '<div class="video-tools"><button class="btn primary" type="button" data-act="save-video" data-vi="' + i + '">' +
+          '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>' +
+          '保存' + (v.gif ? 'GIF' : '视频') + '到手机</button></div>' +
+        '<p class="video-note">' + (v.gif ? '真 GIF 文件 · 循环播放' : '按原画质保存 · 不转码不压缩') + '</p>' +
+      '</div>';
+    });
+
+    if (images.length) {
+      var n = images.length;
+      var cls = n === 1 ? 'n1' : (n === 2 ? 'n2' : (n === 3 ? 'n3' : 'n4'));
+      html += '<div class="detail-media ' + cls + '" id="mediaGrid">';
+      images.forEach(function (src, i) {
+        if (src) {
+          html += '<div class="ph-item" data-i="' + i + '"><img src="' + esc(src) + '" alt="" loading="lazy"></div>';
+        } else {
+          html += '<div class="ph-item miss" data-i="' + i + '">图片未下载<em>点一下重试</em></div>';
+        }
+      });
+      html += '</div>';
+      if (photos.length < n) {
+        html += '<button class="more-btn" type="button" data-act="retry-img">补下载 ' + (n - photos.length) + ' 张图片</button>';
+      }
+    }
+    html += '</div>';
+  }
 
   html += '<div class="detail-author">';
   html += avatar
@@ -968,35 +1010,6 @@ function renderDetail(meta, data, images) {
     html += '<button class="more-btn" type="button" data-act="more">展开全文 · ' + text.length + ' 字</button>';
   }
 
-  var vids = normVideos(data);
-  vids.forEach(function (v, i) {
-    html += '<div class="video-box">' +
-      '<div class="video-wrap" data-vi="' + i + '">' +
-        '<div class="video-hint"><span class="spinner sm"></span> ' + (v.gif ? '动图' : '视频') + '加载中…</div>' +
-      '</div>' +
-      '<div class="video-tools"><button class="link-btn" type="button" data-act="save-video" data-vi="' + i + '">' +
-        '保存' + (v.gif ? '动图' : '视频') + '到手机</button></div>' +
-    '</div>';
-  });
-
-  var photos = images.filter(Boolean);
-  if (images.length) {
-    var n = images.length;
-    var cls = n === 1 ? 'n1' : (n === 2 ? 'n2' : (n === 3 ? 'n3' : 'n4'));
-    html += '<div class="detail-media ' + cls + '" id="mediaGrid">';
-    images.forEach(function (src, i) {
-      if (src) {
-        html += '<div class="ph-item" data-i="' + i + '"><img src="' + esc(src) + '" alt="" loading="lazy"></div>';
-      } else {
-        html += '<div class="ph-item miss" data-i="' + i + '">图片未下载<em>点一下重试</em></div>';
-      }
-    });
-    html += '</div>';
-    if (photos.length < n) {
-      html += '<button class="more-btn" type="button" data-act="retry-img">补下载 ' + (n - photos.length) + ' 张图片</button>';
-    }
-  }
-
   if (data.stats) {
     var s = data.stats;
     var parts = [];
@@ -1014,12 +1027,12 @@ function renderDetail(meta, data, images) {
   metaBits.push(fmtBytes(meta.bytes));
   html += '<div class="meta-line">' + metaBits.map(esc).join(' · ') + '</div>';
 
-  html += '<div class="actions">';
-  html += '<button class="btn ghost wide" type="button" data-act="web">打开网页存档</button>';
-  html += '<button class="btn ghost" type="button" data-act="pdf">保存 PDF</button>';
+  html += '<div class="detail-secondary">';
   html += '<button class="btn ghost" type="button" data-act="share">分享</button>';
-  html += '<button class="btn danger-ghost wide" type="button" data-act="del">删除这条存档</button>';
+  html += '<button class="btn ghost" type="button" data-act="web">网页存档</button>';
+  html += '<button class="btn ghost" type="button" data-act="pdf">存 PDF</button>';
   html += '</div>';
+  html += '<div class="detail-danger"><button class="btn danger-ghost" type="button" data-act="del">删除这条存档</button></div>';
 
   if (data.replies && data.replies.length) {
     html += '<div class="replies"><h3>存档里的热门回复</h3>';
@@ -1699,6 +1712,31 @@ function bind() {
     fillSettings();
     openSheet('sheetSettings');
     updateStorageInfo();
+  });
+
+  function setTab(name) {
+    $$('.tab').forEach(function (t) {
+      t.classList.toggle('on', t.getAttribute('data-tab') === name);
+    });
+  }
+
+  $$('.tab').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      var which = tab.getAttribute('data-tab');
+      if (which === 'settings') {
+        fillSettings();
+        openSheet('sheetSettings');
+        updateStorageInfo();
+        return;
+      }
+      setTab(which);
+      if (which === 'save') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        var lib = $('#librarySection');
+        if (lib) lib.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
   });
 
   $('#hintSetup').addEventListener('click', function () {
