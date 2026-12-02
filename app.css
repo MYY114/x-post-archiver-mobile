@@ -247,6 +247,9 @@ a { color: var(--accent-2); text-decoration: none; }
 }
 .item-cover img { width: 100%; height: 100%; object-fit: cover; object-position: top center; }
 .item-cover.still img { object-fit: contain; }
+.item-cover .cover-bg { position: absolute; inset: -26px; width: calc(100% + 52px); height: calc(100% + 52px); object-fit: cover; object-position: center; filter: blur(22px) brightness(.42) saturate(1.15); opacity: .9; }
+.item-cover.still img:not(.cover-bg) { position: relative; z-index: 1; }
+.item-badge, .item-play { z-index: 2; }
 .item-cover .cover-x {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   font-size: 42px; font-weight: 800; color: rgba(255,255,255,.08); letter-spacing: -2px;

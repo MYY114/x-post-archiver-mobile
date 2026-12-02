@@ -895,13 +895,14 @@ function renderList() {
     var badgeCls = hasMotion ? ' video' : '';
     var text = (p.title || p.text || '').replace(/\s+/g, ' ').trim() || '（没有正文）';
     var bits = [];
-    if (p.images) bits.push(p.images + ' 张图');
+    if (p.images && hasMotion) bits.push(p.images + ' 张图');
     if (p.videos && p.videos > (p.gifs || 0)) bits.push((p.videos - (p.gifs || 0)) + ' 个视频');
     if (p.gifs) bits.push(p.gifs + ' 个动图');
     bits.push(fmtBytes(p.bytes));
     bits.push(p.date ? fmtDate(p.date).slice(0, 10) : '已保存');
     return '<button class="item" data-id="' + esc(p.id) + '" type="button">' +
-      '<div class="item-cover' + (hasMotion ? '' : ' still') + '">' + cover +
+      '<div class="item-cover' + (hasMotion ? '' : ' still') + '">' +
+        (p.thumb && !hasMotion ? '<img class="cover-bg" src="' + esc(p.thumb) + '" alt="" aria-hidden="true">' : '') + cover +
         '<span class="item-badge' + badgeCls + '">' + esc(label) + '</span>' +
         (hasMotion ? '<span class="item-play"></span>' : '') +
       '</div>' +
