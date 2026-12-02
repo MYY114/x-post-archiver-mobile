@@ -261,6 +261,57 @@ function blobToDataURL(blob) {
   });
 }
 
+function blobToBase64(blob) {
+  return blobToDataURL(blob).then(function (dataUrl) {
+    var comma = dataUrl.indexOf(',');
+    return comma >= 0 ? dataUrl.slice(comma + 1) : '';
+  });
+}
+
+/* 原生壳里把大文件分块交给 MediaSaver，直接写进系统相册/下载目录。
+   不走整段 base64，67 MB 的视频也不会把 WebView 内存撑爆。 */
+async function saveBlobToPhone(blob, fname, mime, kind, onProgress) {
+  var ms = nativePlugin('MediaSaver');
+  if (!ms) return null;
+  var task = await ms.begin({ filename: fname });
+  var id = task && task.id;
+  if (!id) throw new Error('保存任务没启动');
+  try {
+    var chunkSize = 2 * 1024 * 1024;
+    for (var off = 0; off < blob.size; off += chunkSize) {
+      var part = blob.slice(off, Math.min(off + chunkSize, blob.size));
+      var b64 = await blobToBase64(part);
+      await ms.append({ id: id, data: b64 });
+      if (onProgress) onProgress(Math.min(100, Math.round(((off + part.size) / blob.size) * 100)));
+    }
+    return await ms.finish({
+      id: id,
+      filename: fname,
+      mime: mime,
+      kind: kind,
+      album: 'X 视频保存'
+    });
+  } catch (e) {
+    try { await ms.abort({ id: id }); } catch (ignored) { /* ignore */ }
+    throw e;
+  }
+}
+
+function savingLabel(btn, text) {
+  if (!btn) return;
+  if (text == null) {
+    if (btn.getAttribute('data-orig')) {
+      btn.innerHTML = btn.getAttribute('data-orig');
+      btn.removeAttribute('data-orig');
+    }
+    btn.disabled = false;
+    return;
+  }
+  if (!btn.getAttribute('data-orig')) btn.setAttribute('data-orig', btn.innerHTML);
+  btn.disabled = true;
+  btn.textContent = text;
+}
+
 /* 视频 / 动图清单：新存档带 videos 数组，老存档只有 video 字段 */
 function normVideos(data) {
   var out = [];
@@ -1148,39 +1199,62 @@ async function loadVideo(meta, index, item) {
 async function saveVideo(meta, index) {
   var item = normVideos(state.currentData)[index];
   if (!item) return;
+  var btn = document.querySelector('[data-act="save-video"][data-vi="' + index + '"]');
   var key = videoBlobKey(meta.id, item.src);
-  var blob = await getFile(key);
-  if (!blob && item.src.indexOf('media/') === 0) {
-    toast('正在下载' + (item.gif ? '动图' : '视频') + '…');
-    try {
+  var label = item.gif ? '动图' : '视频';
+  var isGif = isGifSrc(item.src);
+  var fname = meta.handle + '-' + meta.id + '-' + vidKey(item.src);
+  var mime = isGif ? 'image/gif' : 'video/mp4';
+
+  if (btn && btn.disabled) return;
+  if (btn) savingLabel(btn, '读取' + label + '…');
+
+  try {
+    var blob = await getFile(key);
+    if (!blob && item.src.indexOf('media/') === 0) {
+      toast('正在下载' + label + '…');
       blob = await getRawFile(archiveFile(meta, item.src));
       await putFile(key, blob);
-    } catch (e) {
-      toast('下载失败：' + (e.message || '网络错误'));
+    }
+    if (!blob) {
+      toast('本地没有这个文件，重新存档一次');
       return;
     }
+
+    if (NATIVE) {
+      if (!nativePlugin('MediaSaver')) {
+        toast('当前安装包缺少保存组件，请安装最新版');
+        return;
+      }
+      if (btn) savingLabel(btn, '准备保存…');
+      await saveBlobToPhone(blob, fname, mime, isGif ? 'image' : 'video', function (pct) {
+        if (btn) savingLabel(btn, '保存中 ' + pct + '%');
+      });
+      toast((isGif ? 'GIF' : '视频') + '已保存到相册 · X 视频保存');
+      return;
+    }
+
+    try {
+      var file = new File([blob], fname, { type: mime });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: label + ' · @' + meta.handle });
+        return;
+      }
+    } catch (e) { /* 用户取消 */ }
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = fname;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+    toast(label + '已保存');
+  } catch (e) {
+    toast('保存失败：' + (e && e.message ? e.message : '系统没有响应'));
+  } finally {
+    if (btn) savingLabel(btn, null);
   }
-  if (!blob) { toast('本地没有这个文件，重新存档一次'); return; }
-  var fname = meta.handle + '-' + meta.id + '-' + vidKey(item.src);
-  var isGif = isGifSrc(item.src);
-  var label = item.gif ? '动图' : '视频';
-  if (NATIVE && await saveAndShareFile(meta, blob, fname, label)) return;
-  try {
-    var file = new File([blob], fname, { type: isGif ? 'image/gif' : 'video/mp4' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: label + ' · @' + meta.handle });
-      return;
-    }
-  } catch (e) { /* 用户取消 */ }
-  var url = URL.createObjectURL(blob);
-  var a = document.createElement('a');
-  a.href = url;
-  a.download = fname;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
-  toast(label + '已保存');
 }
 
 async function retryImage(meta, index) {
@@ -1257,40 +1331,19 @@ async function savePdf(meta) {
   await deliverPdf(meta, blob);
 }
 
-async function saveAndShareFile(meta, blob, fname, label) {
-  var fs = nativePlugin('Filesystem');
-  var share = nativePlugin('Share');
-  if (!fs || !share) return false;
-
-  var saved;
-  try {
-    var dataUrl = await blobToDataURL(blob);
-    saved = await fs.writeFile({
-      path: fname,
-      data: dataUrl.slice(dataUrl.indexOf(',') + 1),
-      directory: 'CACHE',
-      recursive: true
-    });
-  } catch (e) {
-    toast((label || '文件') + '保存失败：' + (e.message || ''));
-    return false;
-  }
-
-  try {
-    await share.share({ title: meta.name + ' 的推文存档', files: [saved.uri] });
-  } catch (e) {
-    toast((label || '文件') + '已存到应用缓存，可在系统分享里另存');
-  }
-  return true;
-}
-
-async function saveAndSharePdf(meta, blob, fname) {
-  return saveAndShareFile(meta, blob, fname, 'PDF');
-}
-
 async function deliverPdf(meta, blob) {
   var fname = meta.handle + '-' + meta.id + '.pdf';
-  if (NATIVE && await saveAndSharePdf(meta, blob, fname)) return;
+  if (NATIVE) {
+    if (!nativePlugin('MediaSaver')) { toast('当前安装包缺少保存组件，请安装最新版'); return; }
+    toast('正在保存 PDF…');
+    try {
+      await saveBlobToPhone(blob, fname, 'application/pdf', 'download');
+      toast('PDF 已保存到下载 · X 视频保存');
+    } catch (e) {
+      toast('保存失败：' + (e && e.message ? e.message : '系统没有响应'));
+    }
+    return;
+  }
   try {
     var file = new File([blob], fname, { type: 'application/pdf' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -1393,7 +1446,22 @@ async function saveImageOriginal() {
   var ext = info ? info.ext : 'jpg';
   var mime = info ? info.mime : 'image/jpeg';
   var fname = meta.handle + '-' + meta.id + '-img' + (viewerState.index + 1) + '.' + ext;
-  if (NATIVE && await saveAndShareFile(meta, blob, fname, '原图')) return;
+  var btn = $('#viewerSave');
+  if (NATIVE) {
+    if (!nativePlugin('MediaSaver')) { toast('当前安装包缺少保存组件，请安装最新版'); return; }
+    savingLabel(btn, '保存中…');
+    try {
+      await saveBlobToPhone(blob, fname, mime, 'image', function (pct) {
+        savingLabel(btn, '保存中 ' + pct + '%');
+      });
+      toast('原图已保存到相册 · X 视频保存');
+    } catch (e) {
+      toast('保存失败：' + (e && e.message ? e.message : '系统没有响应'));
+    } finally {
+      savingLabel(btn, null);
+    }
+    return;
+  }
   try {
     var file = new File([blob], fname, { type: mime });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {

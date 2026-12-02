@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(MediaSaverPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Android 15 起默认边到边，WebView 会顶到状态栏下面。

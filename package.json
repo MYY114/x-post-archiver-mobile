@@ -1,6 +1,6 @@
 {
   "name": "x-post-archiver-mobile",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "X 视频/动图 原画质保存 · 手机端（PWA + Android APK）",
   "private": true,
   "scripts": {
