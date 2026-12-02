@@ -1340,6 +1340,15 @@ function openViewer(images, index) {
   $('#viewerSave').onclick = saveImageOriginal;
 }
 
+function sniffImage(buf) {
+  var b = new Uint8Array(buf.slice(0, 12));
+  if (b[0] === 0xFF && b[1] === 0xD8) return { ext: 'jpg', mime: 'image/jpeg' };
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E) return { ext: 'png', mime: 'image/png' };
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return { ext: 'gif', mime: 'image/gif' };
+  if (b[0] === 0x52 && b[1] === 0x49 && b[8] === 0x57) return { ext: 'webp', mime: 'image/webp' };
+  return null;
+}
+
 async function saveImageOriginal() {
   var src = viewerState.images[viewerState.index];
   var meta = state.current;
@@ -1351,11 +1360,13 @@ async function saveImageOriginal() {
     toast('原图读取失败');
     return;
   }
-  var ext = (blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
+  var info = sniffImage(await blob.arrayBuffer());
+  var ext = info ? info.ext : 'jpg';
+  var mime = info ? info.mime : 'image/jpeg';
   var fname = meta.handle + '-' + meta.id + '-img' + (viewerState.index + 1) + '.' + ext;
   if (NATIVE && await saveAndShareFile(meta, blob, fname, '原图')) return;
   try {
-    var file = new File([blob], fname, { type: blob.type || 'image/jpeg' });
+    var file = new File([blob], fname, { type: mime });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({ files: [file], title: '原图 · @' + meta.handle });
       return;
